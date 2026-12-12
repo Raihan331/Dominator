@@ -1,17 +1,27 @@
 package com.peerless.remotecontrol
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.media.projection.MediaProjectionManager
 import android.os.*
+import android.provider.Settings
+import android.util.Base64
+import android.view.MotionEvent
 import android.view.View
 import android.widget.*
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.google.firebase.database.*
+import kotlin.math.hypot
 import kotlin.random.Random
 
 class MainActivity : AppCompatActivity() {
@@ -29,23 +39,39 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnNewCode: Button
     private lateinit var btnToggleControlling: Button
     private lateinit var layoutRemotePad: LinearLayout
+    private lateinit var ivRemoteScreen: ImageView
 
     // Host Views
     private lateinit var layoutHost: LinearLayout
     private lateinit var etHostCode: EditText
     private lateinit var btnConnect: Button
     private lateinit var btnToggleHosting: Button
+    private lateinit var btnOpenAccessibility: Button
 
     private var isControlling = false
     private var currentGeneratedCode = ""
     private var pairListener: ValueEventListener? = null
     private var controlTriggerListener: ValueEventListener? = null
+    private var screenStreamListener: ValueEventListener? = null
 
-    // অ্যাপ থেকে বের হলে ১ মিনিট পর কন্ট্রোলিং বন্ধ করার হ্যান্ডলার
+    private var downX = 0f
+    private var downY = 0f
+
     private val backgroundTimeoutHandler = Handler(Looper.getMainLooper())
     private val stopControllingRunnable = Runnable {
         if (isControlling) {
             setControllingState(false)
+        }
+    }
+
+    // Host ফোনের স্ক্রিন শেয়ারিং পারমিশন লঞ্চার
+    private val screenCaptureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            startHostServiceWithProjection(result.resultCode, result.data!!)
+        } else {
+            Toast.makeText(this, "Screen Share Permission Denied!", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -79,23 +105,24 @@ class MainActivity : AppCompatActivity() {
         btnNewCode = findViewById(R.id.btnNewCode)
         btnToggleControlling = findViewById(R.id.btnToggleControlling)
         layoutRemotePad = findViewById(R.id.layoutRemotePad)
+        ivRemoteScreen = findViewById(R.id.ivRemoteScreen)
 
         layoutHost = findViewById(R.id.layoutHost)
         etHostCode = findViewById(R.id.etHostCode)
         btnConnect = findViewById(R.id.btnConnect)
         btnToggleHosting = findViewById(R.id.btnToggleHosting)
+        btnOpenAccessibility = findViewById(R.id.btnOpenAccessibility)
 
         setupListeners()
+        setupRemoteScreenTouch()
     }
 
-    // ১. ফোনের নিজস্ব লক (PIN/Pattern/Fingerprint) ভেরিফিকেশন
     private fun authenticateDeviceLock() {
         val biometricManager = BiometricManager.from(this)
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
                 BiometricManager.Authenticators.DEVICE_CREDENTIAL
 
         if (biometricManager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
-            // ডিভাইসে কোনো লক সেট করা না থাকলে সরাসরি প্রবেশ করবে
             restoreSavedState()
             return
         }
@@ -124,7 +151,6 @@ class MainActivity : AppCompatActivity() {
         biometricPrompt.authenticate(promptInfo)
     }
 
-    // পেয়ার করা থাকলে রিস্টার্ট বা অ্যাপ ওপেনের পর আগের অবস্থা ফিরিয়ে আনা
     private fun restoreSavedState() {
         if (prefs.isPaired) {
             btnUnpair.isEnabled = true
@@ -137,7 +163,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
-        // Controller বাটন ক্লিক
         btnController.setOnClickListener {
             if (prefs.isPaired && prefs.role == "HOST") {
                 Toast.makeText(this, "Already paired as Host! Unpair first.", Toast.LENGTH_SHORT).show()
@@ -153,7 +178,6 @@ class MainActivity : AppCompatActivity() {
             showControllerUI(code, prefs.isPaired)
         }
 
-        // Host বাটন ক্লিক
         btnHost.setOnClickListener {
             if (prefs.isPaired && prefs.role == "CONTROLLER") {
                 Toast.makeText(this, "Already paired as Controller! Unpair first.", Toast.LENGTH_SHORT).show()
@@ -162,7 +186,6 @@ class MainActivity : AppCompatActivity() {
             showHostUI(prefs.isPaired)
         }
 
-        // New Code বাটন
         btnNewCode.setOnClickListener {
             if (prefs.isPaired) return@setOnClickListener
             if (currentGeneratedCode.isNotEmpty()) {
@@ -173,7 +196,6 @@ class MainActivity : AppCompatActivity() {
             tvRandomCode.text = newCode
         }
 
-        // Host Connect বাটন
         btnConnect.setOnClickListener {
             val inputCode = etHostCode.text.toString().trim()
             if (inputCode.length != 6) {
@@ -183,7 +205,6 @@ class MainActivity : AppCompatActivity() {
             connectToController(inputCode)
         }
 
-        // Start / Stop Controlling বাটন
         btnToggleControlling.setOnClickListener {
             if (!prefs.isPaired) {
                 Toast.makeText(this, "Pair with a Host first!", Toast.LENGTH_SHORT).show()
@@ -192,22 +213,29 @@ class MainActivity : AppCompatActivity() {
             setControllingState(!isControlling)
         }
 
-        // Start / Stop Hosting বাটন
         btnToggleHosting.setOnClickListener {
-            val nextState = !prefs.isHostingActive
-            setHostingState(nextState)
+            if (!prefs.isHostingActive) {
+                requestScreenCapturePermission()
+            } else {
+                stopHostingService()
+            }
         }
 
-        // Unpair বাটন
+        btnOpenAccessibility.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            Toast.makeText(this, "Enable PEERLESS Remote in Accessibility", Toast.LENGTH_LONG).show()
+        }
+
         btnUnpair.setOnClickListener {
             val code = prefs.pairingCode
             if (code.isNotEmpty()) {
                 pairListener?.let { db.child(code).child("paired").removeEventListener(it) }
                 controlTriggerListener?.let { db.child(code).child("controlling").removeEventListener(it) }
+                screenStreamListener?.let { db.child(code).child("screen").removeEventListener(it) }
                 db.child(code).removeValue()
             }
             setControllingState(false)
-            setHostingState(false)
+            stopHostingService()
             prefs.unpairAll()
             currentGeneratedCode = ""
 
@@ -221,10 +249,58 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Unpaired Successfully", Toast.LENGTH_SHORT).show()
         }
 
-        // রিমোট কমান্ড বাটনসমূহ
-        findViewById<Button>(R.id.btnCmdBack).setOnClickListener { sendCommand("BACK") }
-        findViewById<Button>(R.id.btnCmdHome).setOnClickListener { sendCommand("HOME") }
-        findViewById<Button>(R.id.btnCmdCenterTap).setOnClickListener { sendCommand("TAP_CENTER") }
+        findViewById<Button>(R.id.btnCmdBack).setOnClickListener { sendNavigationAction("BACK") }
+        findViewById<Button>(R.id.btnCmdHome).setOnClickListener { sendNavigationAction("HOME") }
+        findViewById<Button>(R.id.btnCmdRecents).setOnClickListener { sendNavigationAction("RECENTS") }
+    }
+
+    // লাইভ স্ক্রিনের উপর যেকোনো জায়গায় টাচ এবং সোয়াইপ ডিটেকশন
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupRemoteScreenTouch() {
+        ivRemoteScreen.setOnTouchListener { view, event ->
+            if (!isControlling || view.width == 0 || view.height == 0) return@setOnTouchListener false
+
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val upX = event.x
+                    val upY = event.y
+                    val distance = hypot((upX - downX).toDouble(), (upY - downY).toDouble())
+
+                    val x1Pct = (downX / view.width).coerceIn(0f, 1f).toDouble()
+                    val y1Pct = (downY / view.height).coerceIn(0f, 1f).toDouble()
+
+                    val code = prefs.pairingCode
+                    if (distance < 25) {
+                        // সিঙ্গেল ট্যাপ
+                        val actionData = mapOf("type" to "TAP", "x1" to x1Pct, "y1" to y1Pct)
+                        db.child(code).child("action").setValue(actionData)
+                    } else {
+                        // সোয়াইপ / স্ক্রল
+                        val x2Pct = (upX / view.width).coerceIn(0f, 1f).toDouble()
+                        val y2Pct = (upY / view.height).coerceIn(0f, 1f).toDouble()
+                        val actionData = mapOf(
+                            "type" to "SWIPE",
+                            "x1" to x1Pct, "y1" to y1Pct,
+                            "x2" to x2Pct, "y2" to y2Pct
+                        )
+                        db.child(code).child("action").setValue(actionData)
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun sendNavigationAction(type: String) {
+        if (!isControlling) return
+        val code = prefs.pairingCode
+        db.child(code).child("action").setValue(mapOf("type" to type))
     }
 
     private fun generateRandomCode(): String {
@@ -235,7 +311,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun registerCodeInFirebase(code: String) {
-        val data = mapOf("paired" to false, "controlling" to false, "hosting" to false, "cmd" to "NONE")
+        val data = mapOf("paired" to false, "controlling" to false, "hosting" to false)
         db.child(code).setValue(data)
 
         pairListener?.let { db.child(code).child("paired").removeEventListener(it) }
@@ -247,7 +323,7 @@ class MainActivity : AppCompatActivity() {
                     prefs.role = "CONTROLLER"
                     prefs.pairingCode = code
 
-                    btnNewCode.isEnabled = false // পেয়ার হওয়ার পর New Code Deactivated
+                    btnNewCode.isEnabled = false
                     btnUnpair.isEnabled = true
                     Toast.makeText(this@MainActivity, "Pairing Success!", Toast.LENGTH_SHORT).show()
                 }
@@ -280,19 +356,50 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Controller Start Controlling চাপার সাথে সাথেই Hosting চালু হওয়ার লিসেনার
     private fun listenForControllerTrigger(code: String) {
         controlTriggerListener?.let { db.child(code).child("controlling").removeEventListener(it) }
         controlTriggerListener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 val controllerActive = snapshot.getValue(Boolean::class.java) ?: false
                 if (controllerActive && !prefs.isHostingActive && prefs.isPaired) {
-                    setHostingState(true)
+                    requestScreenCapturePermission()
                 }
             }
             override fun onCancelled(error: DatabaseError) {}
         }
         db.child(code).child("controlling").addValueEventListener(controlTriggerListener!!)
+    }
+
+    private fun requestScreenCapturePermission() {
+        val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+    }
+
+    private fun startHostServiceWithProjection(resultCode: Int, data: Intent) {
+        prefs.isHostingActive = true
+        val code = prefs.pairingCode
+        if (code.isNotEmpty()) {
+            db.child(code).child("hosting").setValue(true)
+        }
+
+        val serviceIntent = Intent(this, HostForegroundService::class.java).apply {
+            putExtra("RESULT_CODE", resultCode)
+            putExtra("DATA", data)
+        }
+        btnToggleHosting.text = "Stop Hosting"
+        ContextCompat.startForegroundService(this, serviceIntent)
+        Toast.makeText(this, "Hosting & Screen Share Started", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun stopHostingService() {
+        prefs.isHostingActive = false
+        prefs.isHostAwake = false
+        val code = prefs.pairingCode
+        if (code.isNotEmpty()) {
+            db.child(code).child("hosting").setValue(false)
+        }
+        btnToggleHosting.text = "Start Hosting"
+        stopService(Intent(this, HostForegroundService::class.java))
     }
 
     private fun setControllingState(active: Boolean) {
@@ -305,36 +412,32 @@ class MainActivity : AppCompatActivity() {
         if (active) {
             btnToggleControlling.text = "Stop Controlling"
             layoutRemotePad.visibility = View.VISIBLE
+            startReceivingScreenStream(code)
         } else {
             btnToggleControlling.text = "Start Controlling"
             layoutRemotePad.visibility = View.GONE
+            screenStreamListener?.let { db.child(code).child("screen").removeEventListener(it) }
         }
     }
 
-    private fun setHostingState(active: Boolean) {
-        prefs.isHostingActive = active
-        val code = prefs.pairingCode
-        if (code.isNotEmpty()) {
-            db.child(code).child("hosting").setValue(active)
+    // Host ফোনের লাইভ স্ক্রিন রিসিভ করে Controller-এর স্ক্রিনে দেখানো
+    private fun startReceivingScreenStream(code: String) {
+        screenStreamListener?.let { db.child(code).child("screen").removeEventListener(it) }
+        screenStreamListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val base64 = snapshot.getValue(String::class.java) ?: return
+                try {
+                    val bytes = Base64.decode(base64, Base64.NO_WRAP)
+                    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (bitmap != null) {
+                        ivRemoteScreen.setImageBitmap(bitmap)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            override fun onCancelled(error: DatabaseError) {}
         }
-
-        val serviceIntent = Intent(this, HostForegroundService::class.java)
-        if (active) {
-            btnToggleHosting.text = "Stop Hosting"
-            ContextCompat.startForegroundService(this, serviceIntent)
-            Toast.makeText(this, "Hosting Started", Toast.LENGTH_SHORT).show()
-        } else {
-            prefs.isHostAwake = false
-            btnToggleHosting.text = "Start Hosting"
-            stopService(serviceIntent)
-            Toast.makeText(this, "Hosting Stopped", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun sendCommand(cmd: String) {
-        if (!isControlling) return
-        val code = prefs.pairingCode
-        db.child(code).child("cmd").setValue(cmd)
+        db.child(code).child("screen").addValueEventListener(screenStreamListener!!)
     }
 
     private fun showControllerUI(code: String, isAlreadyPaired: Boolean) {
@@ -358,15 +461,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Controller অ্যাপ থেকে বের হলে ১ মিনিট কাউন্টডাউন শুরু
     override fun onStop() {
         super.onStop()
         if (prefs.role == "CONTROLLER" && isControlling) {
-            backgroundTimeoutHandler.postDelayed(stopControllingRunnable, 60_000L) // ৬০,০০০ ms = ১ মিনিট
+            backgroundTimeoutHandler.postDelayed(stopControllingRunnable, 60_000L)
         }
     }
 
-    // ১ মিনিটের মধ্যে ফিরে আসলে টাইমার বাতিল হবে
     override fun onStart() {
         super.onStart()
         backgroundTimeoutHandler.removeCallbacks(stopControllingRunnable)

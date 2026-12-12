@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -23,18 +24,18 @@
             </intent-filter>
         </activity>
 
-        <!-- ব্যাকগ্রাউন্ড হোস্টিং ও Sleep/Wake সার্ভিস -->
+        <!-- ব্যাকগ্রাউন্ড হোস্টিং ও স্ক্রিন শেয়ারিং সার্ভিস -->
         <service
             android:name=".HostForegroundService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse|mediaProjection">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="remote_control_hosting" />
         </service>
 
-        <!-- রিমোট টাচ ও নেভিগেশন কন্ট্রোল সার্ভিস -->
+        <!-- রিমোট ফুল টাচ ও সোয়াইপ কন্ট্রোল সার্ভিস -->
         <service
             android:name=".RemoteAccessibilityService"
             android:exported="true"
@@ -47,7 +48,7 @@
                 android:resource="@xml/accessibility_config" />
         </service>
 
-        <!-- ফোন রিস্টার্ট হলে অটো চালু হওয়ার রিসিভার -->
+        <!-- ফোন রিস্টার্ট রিসিভার -->
         <receiver
             android:name=".BootReceiver"
             android:enabled="true"

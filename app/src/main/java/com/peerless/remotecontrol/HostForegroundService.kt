@@ -1,17 +1,37 @@
 package com.peerless.remotecontrol
 
 import android.app.*
+import android.content.Context
 import android.content.Intent
-import android.os.Build
-import android.os.IBinder
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.*
+import android.util.Base64
+import android.util.DisplayMetrics
+import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import com.google.firebase.database.*
+import java.io.ByteArrayOutputStream
 
 class HostForegroundService : Service() {
 
     private lateinit var prefs: PrefsManager
     private var controlListener: ValueEventListener? = null
     private var controlRef: DatabaseReference? = null
+
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private val screenHandler = Handler(Looper.getMainLooper())
+    private var isStreaming = false
+
+    private var resultCode: Int = Activity.RESULT_CANCELED
+    private var resultData: Intent? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -21,6 +41,17 @@ class HostForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         updateNotification("PEERLESS Remote (Sleep Mode)", "Battery saver active. Waiting for controller...")
+
+        if (intent != null && intent.hasExtra("RESULT_CODE")) {
+            resultCode = intent.getIntExtra("RESULT_CODE", Activity.RESULT_CANCELED)
+            resultData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra("DATA", Intent::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra("DATA")
+            }
+        }
+
         listenForControllerState()
         return START_STICKY
     }
@@ -39,12 +70,12 @@ class HostForegroundService : Service() {
                 val isControllerActive = snapshot.getValue(Boolean::class.java) ?: false
 
                 if (isControllerActive) {
-                    // Controller সক্রিয় -> Active Mode
                     prefs.isHostAwake = true
-                    updateNotification("PEERLESS Remote (Active)", "Controller is connected & controlling")
+                    updateNotification("PEERLESS Remote (Active)", "Sharing screen & accepting touch...")
+                    startScreenCapture()
                 } else {
-                    // Controller নিষ্ক্রিয় -> Sleep Mode (ব্যাটারি সাশ্রয়ী)
                     prefs.isHostAwake = false
+                    stopScreenCapture()
                     updateNotification("PEERLESS Remote (Sleep Mode)", "Battery saver active. Waiting for controller...")
                 }
             }
@@ -52,6 +83,83 @@ class HostForegroundService : Service() {
             override fun onCancelled(error: DatabaseError) {}
         }
         controlRef?.addValueEventListener(controlListener!!)
+    }
+
+    private fun startScreenCapture() {
+        if (isStreaming || resultData == null) return
+        isStreaming = true
+
+        val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        mediaProjection = projectionManager.getMediaProjection(resultCode, resultData!!)
+
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        wm.defaultDisplay.getRealMetrics(metrics)
+
+        // দ্রুত ও স্মুথ স্ট্রিমিংয়ের জন্য অপ্টিমাইজড রেজোলিউশন
+        val width = 360
+        val height = (360f * metrics.heightPixels / metrics.widthPixels).toInt()
+        val density = metrics.densityDpi
+
+        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+        virtualDisplay = mediaProjection?.createVirtualDisplay(
+            "PeerlessScreen",
+            width, height, density,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            imageReader?.surface, null, null
+        )
+
+        captureLoop()
+    }
+
+    private fun captureLoop() {
+        if (!isStreaming || !prefs.isHostAwake) return
+
+        val image = imageReader?.acquireLatestImage()
+        if (image != null) {
+            try {
+                val planes = image.planes
+                val buffer = planes[0].buffer
+                val pixelStride = planes[0].pixelStride
+                val rowStride = planes[0].rowStride
+                val rowPadding = rowStride - pixelStride * image.width
+
+                val bitmap = Bitmap.createBitmap(
+                    image.width + rowPadding / pixelStride,
+                    image.height,
+                    Bitmap.Config.ARGB_8888
+                )
+                bitmap.copyPixelsFromBuffer(buffer)
+                val croppedBitmap = Bitmap.createBitmap(bitmap, 0, 0, image.width, image.height)
+
+                val out = ByteArrayOutputStream()
+                croppedBitmap.compress(Bitmap.CompressFormat.JPEG, 45, out)
+                val base64Frame = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+
+                val code = prefs.pairingCode
+                if (code.isNotEmpty()) {
+                    FirebaseDatabase.getInstance().getReference("pairings/$code/screen").setValue(base64Frame)
+                }
+            } catch (_: Exception) {
+            } finally {
+                image.close()
+            }
+        }
+
+        // প্রতি ৪৫০ মিলিসেকেন্ড পরপর লাইভ ফ্রেম আপডেট
+        screenHandler.postDelayed({ captureLoop() }, 450L)
+    }
+
+    private fun stopScreenCapture() {
+        isStreaming = false
+        screenHandler.removeCallbacksAndMessages(null)
+        virtualDisplay?.release()
+        virtualDisplay = null
+        imageReader?.close()
+        imageReader = null
+        mediaProjection?.stop()
+        mediaProjection = null
     }
 
     private fun updateNotification(title: String, text: String) {
@@ -78,6 +186,7 @@ class HostForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        stopScreenCapture()
         controlListener?.let { controlRef?.removeEventListener(it) }
         prefs.isHostAwake = false
         super.onDestroy()

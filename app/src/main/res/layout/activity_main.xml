@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
@@ -9,7 +10,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="PEERLESS Remote"
+        android:text="Remote"
         android:textSize="20sp"
         android:textStyle="bold"
         android:layout_marginBottom="10dp" />
@@ -30,6 +31,8 @@
             android:textSize="12sp"
             android:maxLines="1"
             android:layout_marginEnd="4dp"
+            app:backgroundTint="#FFFFFF"
+            android:textColor="#000000"
             android:text="Host" />
 
         <Button
@@ -40,6 +43,8 @@
             android:textSize="12sp"
             android:maxLines="1"
             android:layout_marginHorizontal="4dp"
+            app:backgroundTint="#FFFFFF"
+            android:textColor="#000000"
             android:text="Controller" />
 
         <Button
@@ -50,6 +55,8 @@
             android:textSize="12sp"
             android:maxLines="1"
             android:layout_marginStart="4dp"
+            app:backgroundTint="#FFFFFF"
+            android:textColor="#000000"
             android:enabled="false"
             android:text="Unpair" />
     </LinearLayout>
@@ -88,6 +95,8 @@
                 android:layout_height="wrap_content"
                 android:textSize="12sp"
                 android:layout_marginEnd="6dp"
+                app:backgroundTint="#FFFFFF"
+                android:textColor="#000000"
                 android:text="New Code" />
 
             <Button
@@ -95,6 +104,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:textSize="12sp"
+                app:backgroundTint="#FFFFFF"
+                android:textColor="#000000"
                 android:text="Start Controlling" />
         </LinearLayout>
 
@@ -129,6 +140,8 @@
                     android:id="@+id/btnCmdBack"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    app:backgroundTint="#FFFFFF"
+                    android:textColor="#000000"
                     android:text="Back" />
 
                 <Button
@@ -136,12 +149,16 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginHorizontal="12dp"
+                    app:backgroundTint="#FFFFFF"
+                    android:textColor="#000000"
                     android:text="Home" />
 
                 <Button
                     android:id="@+id/btnCmdRecents"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    app:backgroundTint="#FFFFFF"
+                    android:textColor="#000000"
                     android:text="Recents" />
             </LinearLayout>
         </LinearLayout>
@@ -173,6 +190,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
+            app:backgroundTint="#FFFFFF"
+            android:textColor="#000000"
             android:text="Connect" />
 
         <Button
@@ -181,6 +200,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:visibility="gone"
+            app:backgroundTint="#FFFFFF"
+            android:textColor="#000000"
             android:text="Start Hosting" />
 
         <Button
@@ -188,7 +209,24 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
+            app:backgroundTint="#FFFFFF"
+            android:textColor="#000000"
             android:text="Enable Touch Permission" />
     </LinearLayout>
+
+    <!-- নিচে ফিক্সড রাখতে স্পেসার -->
+    <Space
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="0.05" />
+
+    <!-- Footer Credit -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Build by PEERLESS"
+        android:textSize="11sp"
+        android:alpha="0.65"
+        android:layout_marginTop="6dp" />
 
 </LinearLayout>

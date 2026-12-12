@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">PEERLESS Remote</string>
+    <string name="app_name">Remote</string>
     <string name="accessibility_desc">Allows remote touch and navigation control when hosting is active.</string>
 </resources>

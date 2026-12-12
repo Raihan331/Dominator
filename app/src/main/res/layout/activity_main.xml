@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="24dp"
+    android:gravity="center_horizontal">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="PEERLESS Remote"
+        android:textSize="24sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="24dp" />
+
+    <!-- মূল ৩টি বাটন: Host, Controller, Unpair -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:weightSum="3"
+        android:layout_marginBottom="24dp">
+
+        <Button
+            android:id="@+id/btnHost"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginEnd="4dp"
+            android:text="Host" />
+
+        <Button
+            android:id="@+id/btnController"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginHorizontal="4dp"
+            android:text="Controller" />
+
+        <Button
+            android:id="@+id/btnUnpair"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="4dp"
+            android:enabled="false"
+            android:text="Unpair" />
+    </LinearLayout>
+
+    <!-- CONTROLLER PANEL -->
+    <LinearLayout
+        android:id="@+id/layoutController"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:gravity="center"
+        android:visibility="gone"
+        android:padding="16dp"
+        android:background="#1A000000">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Your 6-Digit Pairing Code" />
+
+        <TextView
+            android:id="@+id/tvRandomCode"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="000000"
+            android:textSize="36sp"
+            android:textStyle="bold"
+            android:letterSpacing="0.2"
+            android:layout_marginVertical="12dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center">
+
+            <Button
+                android:id="@+id/btnNewCode"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:text="New Code" />
+
+            <Button
+                android:id="@+id/btnToggleControlling"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Start Controlling" />
+        </LinearLayout>
+
+        <!-- কন্ট্রোলিং চালু হলে রিমোট বাটনগুলো দেখাবে -->
+        <LinearLayout
+            android:id="@+id/layoutRemotePad"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:visibility="gone"
+            android:layout_marginTop="20dp">
+
+            <Button
+                android:id="@+id/btnCmdBack"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Back" />
+
+            <Button
+                android:id="@+id/btnCmdHome"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="8dp"
+                android:text="Home" />
+
+            <Button
+                android:id="@+id/btnCmdCenterTap"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Center Tap" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- HOST PANEL -->
+    <LinearLayout
+        android:id="@+id/layoutHost"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:gravity="center"
+        android:visibility="gone"
+        android:padding="16dp"
+        android:background="#1A000000">
+
+        <EditText
+            android:id="@+id/etHostCode"
+            android:layout_width="200dp"
+            android:layout_height="wrap_content"
+            android:hint="Enter 6-Digit Code"
+            android:inputType="number"
+            android:maxLength="6"
+            android:gravity="center"
+            android:textSize="20sp" />
+
+        <Button
+            android:id="@+id/btnConnect"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Connect" />
+
+        <Button
+            android:id="@+id/btnToggleHosting"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:visibility="gone"
+            android:text="Start Hosting" />
+    </LinearLayout>
+
+</LinearLayout>

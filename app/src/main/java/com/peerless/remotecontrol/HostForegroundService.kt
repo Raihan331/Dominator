@@ -40,7 +40,7 @@ class HostForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        updateNotification("PEERLESS Remote (Sleep Mode)", "Battery saver active. Waiting for controller...")
+        updateNotification("Remote (Sleep Mode)", "Battery saver active. Waiting for controller...")
 
         if (intent != null && intent.hasExtra("RESULT_CODE")) {
             resultCode = intent.getIntExtra("RESULT_CODE", Activity.RESULT_CANCELED)
@@ -71,12 +71,12 @@ class HostForegroundService : Service() {
 
                 if (isControllerActive) {
                     prefs.isHostAwake = true
-                    updateNotification("PEERLESS Remote (Active)", "Sharing screen & accepting touch...")
+                    updateNotification("Remote (Active)", "Sharing screen & accepting touch...")
                     startScreenCapture()
                 } else {
                     prefs.isHostAwake = false
                     stopScreenCapture()
-                    updateNotification("PEERLESS Remote (Sleep Mode)", "Battery saver active. Waiting for controller...")
+                    updateNotification("Remote (Sleep Mode)", "Battery saver active. Waiting for controller...")
                 }
             }
 
@@ -89,32 +89,43 @@ class HostForegroundService : Service() {
         if (isStreaming || resultData == null) return
         isStreaming = true
 
-        val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        mediaProjection = projectionManager.getMediaProjection(resultCode, resultData!!)
+        try {
+            val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            mediaProjection = projectionManager.getMediaProjection(resultCode, resultData!!)
 
-        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val metrics = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        wm.defaultDisplay.getRealMetrics(metrics)
+            // Android 14+ (API 34+) এর জন্য বাধ্যতামূলক Callback
+            mediaProjection?.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    stopScreenCapture()
+                }
+            }, screenHandler)
 
-        // দ্রুত ও স্মুথ স্ট্রিমিংয়ের জন্য অপ্টিমাইজড রেজোলিউশন
-        val width = 360
-        val height = (360f * metrics.heightPixels / metrics.widthPixels).toInt()
-        val density = metrics.densityDpi
+            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(metrics)
 
-        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-        virtualDisplay = mediaProjection?.createVirtualDisplay(
-            "PeerlessScreen",
-            width, height, density,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            imageReader?.surface, null, null
-        )
+            val width = 360
+            val height = (360f * metrics.heightPixels / metrics.widthPixels).toInt()
+            val density = metrics.densityDpi
 
-        captureLoop()
+            imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+            virtualDisplay = mediaProjection?.createVirtualDisplay(
+                "PeerlessScreen",
+                width, height, density,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                imageReader?.surface, null, screenHandler
+            )
+
+            // VirtualDisplay তৈরি হওয়ার ৩০০ms পর প্রথম ফ্রেম ক্যাপচার শুরু
+            screenHandler.postDelayed({ captureLoop() }, 300L)
+        } catch (e: Exception) {
+            isStreaming = false
+        }
     }
 
     private fun captureLoop() {
-        if (!isStreaming || !prefs.isHostAwake) return
+        if (!isStreaming) return
 
         val image = imageReader?.acquireLatestImage()
         if (image != null) {
@@ -132,9 +143,12 @@ class HostForegroundService : Service() {
                 )
                 bitmap.copyPixelsFromBuffer(buffer)
                 val croppedBitmap = Bitmap.createBitmap(bitmap, 0, 0, image.width, image.height)
+                bitmap.recycle()
 
                 val out = ByteArrayOutputStream()
                 croppedBitmap.compress(Bitmap.CompressFormat.JPEG, 45, out)
+                croppedBitmap.recycle()
+
                 val base64Frame = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
 
                 val code = prefs.pairingCode
@@ -147,19 +161,23 @@ class HostForegroundService : Service() {
             }
         }
 
-        // প্রতি ৪৫০ মিলিসেকেন্ড পরপর লাইভ ফ্রেম আপডেট
-        screenHandler.postDelayed({ captureLoop() }, 450L)
+        if (isStreaming) {
+            screenHandler.postDelayed({ captureLoop() }, 450L)
+        }
     }
 
     private fun stopScreenCapture() {
         isStreaming = false
         screenHandler.removeCallbacksAndMessages(null)
-        virtualDisplay?.release()
-        virtualDisplay = null
-        imageReader?.close()
-        imageReader = null
-        mediaProjection?.stop()
-        mediaProjection = null
+        try {
+            virtualDisplay?.release()
+            virtualDisplay = null
+            imageReader?.close()
+            imageReader = null
+            mediaProjection?.stop()
+            mediaProjection = null
+        } catch (_: Exception) {
+        }
     }
 
     private fun updateNotification(title: String, text: String) {
